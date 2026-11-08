@@ -3,6 +3,9 @@ import numpy as np
 import vegas
 import matplotlib.pyplot as plt
 from numba import njit
+import scipy.optimize
+import scipy.stats
+import seaborn as sns
 
 #For Z can also treat as an N dimensional integral and use VEGAS treating dx as the Nth variable to integrate over. Will have to redefine propagator again.
 #Trapezoid rule works well for Z if using already obtained propagator function as it is a 1D integral - so don't NEED VEGAS to do this.
@@ -22,7 +25,10 @@ k = 100 #number of paths generated
 bound = 5
 G_bound = 5
 Z_bound = 5
-l = 10  #number of points plotted 
+l = 80  #number of points plotted 
+
+
+
 
 
 def V(x):
@@ -214,15 +220,22 @@ def Z(N, m, tau, V, G_bound, Z_bound): #G with x_ini = x_fin, integrated over x
     G_errors = np.empty_like(xs)
 
     for i, x in enumerate(xs):
-        G_values[i] = propagator(N, m, x, x, tau, V, G_bound).mean   #G/A
-        G_errors[i] = propagator(N, m, x, x, tau, V, G_bound).sdev
+
+        r = propagator(N, m, x, x, tau, V, G_bound)
+
+        G_values[i] = r.mean   #G/A
+        G_errors[i] = r.sdev
+
+    dx = xs[1] - xs[0]
+    w = np.full_like(xs, dx)
+    w[[0,-1]] = dx/2
 
     Z = np.trapezoid(G_values, xs)
-    #Z_err = work out later
+    Z_err = np.sqrt(np.sum((w * G_errors)**2))    #adds errors from trapezoid integration in quadrature
 
-    return Z
+    return Z, Z_err
 
-Z_value = Z(N, m, tau, V, G_bound, Z_bound)
+Z_value, Z_error = Z(N, m, tau, V, G_bound, Z_bound)
 
 G_value = G_result.mean
 
@@ -246,21 +259,28 @@ def phi_squared(G, Z): #can vary x using constants defined at top of code
 
 def feynman_phi_squared_plot(l):  #l = number of points to evaluate
 
-    xval = np.linspace(0, 2, l)
+    xval = np.linspace(-2, 2, l)
     Gs = np.empty(l)
+    G_errors = np.empty(l)
     Z = Z_value
+    Z_err = Z_error
 
     for i, x in enumerate(xval):
 
-        Gs[i] = propagator(N, m, x, x, tau, V, bound).mean
+        r = propagator(N, m, x, x, tau, V, bound)
+
+        Gs[i] = r.mean
+        G_errors[i] = r.sdev
 
     yval = phi_squared(Gs, Z)
+    y_err = yval*np.sqrt(((G_errors/Gs)**2) + ((Z_err/Z)**2))
+    dx = xval[1] - xval[0]
 
-    return xval, yval
+    return xval, yval, y_err, dx
 
 
-xval_feynman = feynman_phi_squared_plot(l)[0]
-yval_feynman = feynman_phi_squared_plot(l)[1]
+xval_feynman, yval_feynman, y_err_feynman, dx = feynman_phi_squared_plot(l)
+
 
 
 def SE_phi_squared(x):
@@ -275,7 +295,7 @@ SE_phi = SE_phi_squared(x)
 
 def SE_phi_squared_plot(l):  #l = number of points to evaluate
 
-    xval = np.linspace(0, 2, l)
+    xval = np.linspace(-2, 2, l)
     SE_phi_val = np.empty(l)
 
     for i, x in enumerate(xval):
@@ -287,8 +307,8 @@ def SE_phi_squared_plot(l):  #l = number of points to evaluate
     return xval, yval
 
 
-xval_SE = SE_phi_squared_plot(l)[0]
-yval_SE = SE_phi_squared_plot(l)[1]
+xval_SE, yval_SE = SE_phi_squared_plot(l)
+
 
 
 
@@ -390,8 +410,10 @@ def met_Z(N, m, tau, V, delta, n_sweeps, G_bound, Z_bound): #G with x_ini = x_fi
     G_errors = np.empty_like(xs)
 
     for i, x in enumerate(xs):
-        G_values[i] = met_propagator(x, tau, x, N, delta, m, V, n_sweeps).mean   #G/A
-        G_errors[i] = met_propagator(x, tau, x, N, delta, m, V, n_sweeps).sdev
+
+        r = met_propagator(x, tau, x, N, delta, m, V, n_sweeps) #so only have to call met_propagator once
+        
+        G_values[i], G_errors[i] = r.mean, r.sdev  
 
     met_Z = np.trapezoid(G_values, xs)
     #Z_err = work out later
@@ -421,14 +443,88 @@ def met_feynman_phi_squared_plot(l):  #l = number of points to evaluate
     return xval, yval
 
 
-#xval_met = met_feynman_phi_squared_plot(l)[0]
-#yval_met = met_feynman_phi_squared_plot(l)[1]
+#xval_met, yval_met = met_feynman_phi_squared_plot(l)
+
+#Chi-Squared analysis for VEGAS only - NOT metropolis optimised:
 
 
-plt.errorbar(xval_feynman, yval_feynman, marker = '.', linestyle = 'none', color = 'b', label = 'Feynman Vegas')
-plt.errorbar(xval_SE, yval_SE, marker = '.', linestyle = 'none', color = 'r', label = 'Schrodinger')
+def model_function(x, *params):
+    return params[0]*((np.exp(-params[1]*(x**2))**2))
+
+
+initial_values = np.array([1/(np.sqrt(np.pi)), 0.5]) # Initial guess for fit parameters
+
+def chi_squared(model_params, model, x_data, y_data, y_err):
+    return np.sum(((y_data - model(x_data, *model_params))/y_err)**2) # Note the `*model_params' here!
+
+degrees_of_freedom = xval_feynman.size - initial_values.size
+
+popt, cov = scipy.optimize.curve_fit(model_function, # function to fit
+                                     xval_feynman, # x data
+                                     yval_feynman, # y data
+                                     sigma=y_err_feynman, # array of error bars for the fit
+                                     absolute_sigma=True, # errors bars DO represent 1 std error
+                                     p0=initial_values, # starting point for fit
+                                     check_finite=True) # raise ValueError if NaN encountered (don't allow errors to pass)
+
+print('Optimised parameters = ', popt, '\n')
+print('Covariance matrix = \n', cov)
+
+fig, (ax, ax_res) = plt.subplots(
+    2, 1, sharex=True, figsize=(6, 5),
+    gridspec_kw={"height_ratios": [3, 1], "hspace": 0.05},
+)
+
+
+
+ax.errorbar(xval_feynman, 
+             yval_feynman, 
+             yerr=y_err_feynman, 
+             marker='.', 
+             linestyle='None',
+             color = 'b')
+
+ax.set_xlabel(r'$x$', fontsize = 14) # Axis labels
+ax.set_ylabel(r'$|\psi_0|^2$', fontsize = 14)
+
+# Generate best fit using model function and best fit parameters, and add to plot
+ax.plot(xval_feynman, 
+         model_function(xval_feynman, *popt), 
+         color='b')
+
+
+
+chi_squared_min = chi_squared(popt, model_function, xval_feynman, yval_feynman, y_err_feynman)
+print('chi^2_min = {}'.format(chi_squared_min))
+print('reduced chi^2 = {}'.format(chi_squared_min/degrees_of_freedom))
+print('P(chi^2_min, DoF) = {}'.format(scipy.stats.chi2.sf(chi_squared_min, degrees_of_freedom)))
+
+print('best fit slope = {} units?'.format(popt[0]))
+print('best fit intercept = {} units?'.format(popt[1]))
+print(degrees_of_freedom)
+
+bins = np.linspace(0, 2, l)
+
+ax.bar(xval_feynman, yval_feynman, width = dx , yerr = y_err_feynman, color = 'b', label = 'Feynman Vegas', alpha = 0.6)
+ax.errorbar(xval_SE, yval_SE, marker = 'none', color = 'r', label = 'Schrodinger')
 #plt.errorbar(xval_met, yval_met, marker = '.', linestyle = 'none', color = 'g', label = 'Feynman Metropolis')
-plt.legend()
+#ax.legend()
+ax.axis([-2,2,0,0.6])
+sns.despine()
+
+
+
+res = (yval_feynman - yval_SE)/y_err_feynman
+ax_res.errorbar(xval_feynman, res, yerr=1, fmt=".", capsize=2)
+ax_res.axhline(0, color="k", ls="--", lw=1)
+ax_res.axhspan(-2, 2, color="grey", alpha=0.2)   # ±2σ band
+ax_res.set_xlabel(r"$x$", fontsize = 14)
+ax_res.set_ylabel("Norm. residuals", fontsize = 14)
+
+
+
+
+
 plt.show()
 
 
