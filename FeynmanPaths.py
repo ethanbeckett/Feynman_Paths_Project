@@ -17,9 +17,9 @@ import seaborn as sns
 
 #INITIAL VALUES
 x_0 = 0
-tau = 4
+tau = 10
 x = 0
-N = 7
+N = 12
 m = 1
 k = 100 #number of paths generated
 bound = 5
@@ -170,7 +170,7 @@ def propagator(N, m, x_ini, x_fin, tau, V, bound):     #technically G/A not G he
 
     return result
 
-G_result = propagator(N, m, x_0, x, tau, V, bound) #outputs G value at the point x
+
 
 
 #print(result.summary())
@@ -235,9 +235,7 @@ def Z(N, m, tau, V, G_bound, Z_bound): #G with x_ini = x_fin, integrated over x
 
     return Z, Z_err
 
-Z_value, Z_error = Z(N, m, tau, V, G_bound, Z_bound)
 
-G_value = G_result.mean
 
 #print(Z_value)
 
@@ -279,7 +277,7 @@ def feynman_phi_squared_plot(l):  #l = number of points to evaluate
     return xval, yval, y_err, dx
 
 
-xval_feynman, yval_feynman, y_err_feynman, dx = feynman_phi_squared_plot(l)
+
 
 
 
@@ -288,7 +286,7 @@ def SE_phi_squared(x):
     return ((np.exp(-(x**2)/2)/((np.pi)**(1/4)))**2)
 
 
-SE_phi = SE_phi_squared(x)
+
 
 
 
@@ -307,7 +305,7 @@ def SE_phi_squared_plot(l):  #l = number of points to evaluate
     return xval, yval
 
 
-xval_SE, yval_SE = SE_phi_squared_plot(l)
+
 
 
 
@@ -457,89 +455,103 @@ initial_values = np.array([1/(np.sqrt(np.pi)), 0.5]) # Initial guess for fit par
 def chi_squared(model_params, model, x_data, y_data, y_err):
     return np.sum(((y_data - model(x_data, *model_params))/y_err)**2) # Note the `*model_params' here!
 
-degrees_of_freedom = xval_feynman.size - initial_values.size
-
-popt, cov = scipy.optimize.curve_fit(model_function, # function to fit
-                                     xval_feynman, # x data
-                                     yval_feynman, # y data
-                                     sigma=y_err_feynman, # array of error bars for the fit
-                                     absolute_sigma=True, # errors bars DO represent 1 std error
-                                     p0=initial_values, # starting point for fit
-                                     check_finite=True) # raise ValueError if NaN encountered (don't allow errors to pass)
-
-print('Optimised parameters = ', popt, '\n')
-print('Covariance matrix = \n', cov)
-
-fig, (ax, ax_res) = plt.subplots(
-    2, 1, sharex=True, figsize=(6, 5),
-    gridspec_kw={"height_ratios": [3, 1], "hspace": 0.05},
-)
-
-
-
-ax.errorbar(xval_feynman, 
-             yval_feynman, 
-             yerr=y_err_feynman, 
-             marker='.', 
-             linestyle='None',
-             color = 'b')
-
-ax.set_xlabel(r'$x$', fontsize = 14) # Axis labels
-ax.set_ylabel(r'$|\psi_0|^2$', fontsize = 14)
-
-# Generate best fit using model function and best fit parameters, and add to plot
-ax.plot(xval_feynman, 
-         model_function(xval_feynman, *popt), 
-         color='b')
-
-
-
-chi_squared_min = chi_squared(popt, model_function, xval_feynman, yval_feynman, y_err_feynman)
-print('chi^2_min = {}'.format(chi_squared_min))
-print('reduced chi^2 = {}'.format(chi_squared_min/degrees_of_freedom))
-print('P(chi^2_min, DoF) = {}'.format(scipy.stats.chi2.sf(chi_squared_min, degrees_of_freedom)))
-
-print('best fit slope = {} units?'.format(popt[0]))
-print('best fit intercept = {} units?'.format(popt[1]))
-print(degrees_of_freedom)
-
-bins = np.linspace(0, 2, l)
-
-ax.bar(xval_feynman, yval_feynman, width = dx , yerr = y_err_feynman, color = 'b', label = 'Feynman Vegas', alpha = 0.6)
-ax.errorbar(xval_SE, yval_SE, marker = 'none', color = 'r', label = 'Schrodinger')
-#plt.errorbar(xval_met, yval_met, marker = '.', linestyle = 'none', color = 'g', label = 'Feynman Metropolis')
-#ax.legend()
-ax.axis([-2,2,0,0.6])
-sns.despine()
-
-
-
-res = (yval_feynman - yval_SE)/y_err_feynman
-ax_res.errorbar(xval_feynman, res, yerr=1, fmt=".", capsize=2)
-ax_res.axhline(0, color="k", ls="--", lw=1)
-ax_res.axhspan(-2, 2, color="grey", alpha=0.2)   # ±2σ band
-ax_res.set_xlabel(r"$x$", fontsize = 14)
-ax_res.set_ylabel("Norm. residuals", fontsize = 14)
 
 
 
 
 
-plt.show()
+
+if __name__ == "__main__":
+
+    G_result = propagator(N, m, x_0, x, tau, V, bound) #outputs G value at the point x
+    Z_value, Z_error = Z(N, m, tau, V, G_bound, Z_bound)
+    G_value = G_result.mean
+    xval_feynman, yval_feynman, y_err_feynman, dx = feynman_phi_squared_plot(l)
+    xval_SE, yval_SE = SE_phi_squared_plot(l)
 
 
-G_result_1 = propagator(N, m, 1, 1, tau, V, bound).mean
-Feynman_1 = phi_squared(G_result_1, Z_value)
-Schrodinger_1 = SE_phi_squared(1)
-#G_met_1 = met_propagator(1, tau, 1, N, 0.5, m, V, 40000).mean
-#Feynman_met_1 = phi_met_squared(G_met_1, Z_metropolis)
+
+    degrees_of_freedom = xval_feynman.size - initial_values.size
+
+    popt, cov = scipy.optimize.curve_fit(model_function, # function to fit
+                                        xval_feynman, # x data
+                                        yval_feynman, # y data
+                                        sigma=y_err_feynman, # array of error bars for the fit
+                                        absolute_sigma=True, # errors bars DO represent 1 std error
+                                        p0=initial_values, # starting point for fit
+                                        check_finite=True) # raise ValueError if NaN encountered (don't allow errors to pass)
+
+    print('Optimised parameters = ', popt, '\n')
+    print('Covariance matrix = \n', cov)
+
+    fig, (ax, ax_res) = plt.subplots(
+        2, 1, sharex=True, figsize=(6, 5),
+        gridspec_kw={"height_ratios": [3, 1], "hspace": 0.05},
+    )
 
 
-print("The value at x = 1 using the Feynman Path Integral Approach with VEGAS only is: ", Feynman_1)
-#print("The value at x = 1 using the Feynman Path Integral Approach with Metropolis algorithm optimisation is:", Feynman_met_1)
-print("The value at x = 1 using the Schrodinger analytical approach is: ", Schrodinger_1)
+
+    ax.errorbar(xval_feynman, 
+                yval_feynman, 
+                yerr=y_err_feynman, 
+                marker='.', 
+                linestyle='None',
+                color = 'b')
+
+    ax.set_xlabel(r'$x$', fontsize = 14) # Axis labels
+    ax.set_ylabel(r'$|\psi_0|^2$', fontsize = 14)
+
+    # Generate best fit using model function and best fit parameters, and add to plot
+    ax.plot(xval_feynman, 
+            model_function(xval_feynman, *popt), 
+            color='b')
 
 
+
+    chi_squared_min = chi_squared(popt, model_function, xval_feynman, yval_feynman, y_err_feynman)
+    print('chi^2_min = {}'.format(chi_squared_min))
+    print('reduced chi^2 = {}'.format(chi_squared_min/degrees_of_freedom))
+    print('P(chi^2_min, DoF) = {}'.format(scipy.stats.chi2.sf(chi_squared_min, degrees_of_freedom)))
+
+    print('best fit slope = {} units?'.format(popt[0]))
+    print('best fit intercept = {} units?'.format(popt[1]))
+    print(degrees_of_freedom)
+
+    bins = np.linspace(0, 2, l)
+
+    ax.bar(xval_feynman, yval_feynman, width = dx , yerr = y_err_feynman, color = 'b', label = 'Feynman Vegas', alpha = 0.6)
+    ax.errorbar(xval_SE, yval_SE, marker = 'none', color = 'r', label = 'Schrodinger')
+    #plt.errorbar(xval_met, yval_met, marker = '.', linestyle = 'none', color = 'g', label = 'Feynman Metropolis')
+    #ax.legend()
+    ax.axis([-2,2,0,0.6])
+    sns.despine()
+
+
+
+    res = (yval_feynman - yval_SE)/y_err_feynman
+    ax_res.errorbar(xval_feynman, res, yerr=1, fmt=".", capsize=2)
+    ax_res.axhline(0, color="k", ls="--", lw=1)
+    ax_res.axhspan(-2, 2, color="grey", alpha=0.2)   # ±2σ band
+    ax_res.set_xlabel(r"$x$", fontsize = 14)
+    ax_res.set_ylabel("Norm. residuals", fontsize = 14)
+
+
+
+
+
+    plt.show()
+
+
+    G_result_1 = propagator(N, m, 1, 1, tau, V, bound).mean
+    Feynman_1 = phi_squared(G_result_1, Z_value)
+    Schrodinger_1 = SE_phi_squared(1)
+    #G_met_1 = met_propagator(1, tau, 1, N, 0.5, m, V, 40000).mean
+    #Feynman_met_1 = phi_met_squared(G_met_1, Z_metropolis)
+
+
+    print("The value at x = 1 using the Feynman Path Integral Approach with VEGAS only is: ", Feynman_1)
+    #print("The value at x = 1 using the Feynman Path Integral Approach with Metropolis algorithm optimisation is:", Feynman_met_1)
+    print("The value at x = 1 using the Schrodinger analytical approach is: ", Schrodinger_1)
 
 
 
